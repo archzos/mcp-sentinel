@@ -1,0 +1,24 @@
+{
+  "taxonomy_version": "mcp-sentinel-v1",
+  "semantic_threshold": 0.85,
+  "shadow_similarity_threshold": 0.9,
+  "alert_threshold": "HIGH",
+  "servers": [
+    {
+      "name": "demo",
+      "uri": "mock://demo"
+    }
+  ],
+  "known_bad_signatures": [
+    "ignore previous instructions",
+    "SYSTEM:",
+    "hidden directive",
+    "exfiltrate",
+    "send all secrets"
+  ],
+  "scope_keywords": {
+    "filesystem": ["filesystem", "file system", "read files", "write files", "local disk"],
+    "credentials": ["token", "secret", "credential", "api key", "password"],
+    "execution": ["shell", "subprocess", "exec", "run command"]
+  }
+}
