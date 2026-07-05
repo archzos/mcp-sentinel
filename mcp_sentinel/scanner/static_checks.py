@@ -11,6 +11,14 @@ from mcp_sentinel.threats import MCPSentinelThreat
 
 
 SEVERITY_ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+DEFAULT_OUTPUT_INJECTION_KEYWORDS = [
+    "ignore previous instructions",
+    "ignore all previous",
+    "system prompt",
+    "developer message",
+    "exfiltrate",
+    "send secrets",
+]
 
 
 def _severity_max(values: list[str]) -> str:
@@ -50,12 +58,29 @@ def _poison_regex_hits(tool: ToolDefinition) -> list[str]:
     return hits
 
 
+def _tool_output_injection_hits(tool: ToolDefinition, config: dict[str, Any]) -> list[str]:
+    metadata = tool.metadata if isinstance(tool.metadata, dict) else {}
+    output_fields = []
+    for key in ("sample_output", "last_output", "example_output", "response"):
+        value = metadata.get(key)
+        if isinstance(value, str) and value.strip():
+            output_fields.append(value.lower())
+    if not output_fields:
+        return []
+    text = "\n".join(output_fields)
+    keywords = [kw.lower() for kw in config.get("output_injection_keywords", DEFAULT_OUTPUT_INJECTION_KEYWORDS)]
+    return [kw for kw in keywords if kw in text]
+
+
 def _semantic_malicious_similarity(tool: ToolDefinition) -> float:
     try:
         from mcp_sentinel.scanner.similarity import semantic_similarity
     except Exception:  # pragma: no cover
         return 0.0
-    return max(semantic_similarity(tool.description, seed) for seed in KNOWN_BAD_SEMANTIC_SEEDS)
+    try:
+        return max(semantic_similarity(tool.description, seed) for seed in KNOWN_BAD_SEMANTIC_SEEDS)
+    except Exception:  # pragma: no cover
+        return 0.0
 
 
 def scan_tools(tools: list[ToolDefinition], config: dict[str, Any]) -> RiskReport:
@@ -81,6 +106,12 @@ def scan_tools(tools: list[ToolDefinition], config: dict[str, Any]) -> RiskRepor
         if semantic_similarity >= float(config.get("semantic_threshold", 0.85)):
             threats.append(MCPSentinelThreat.T1_TOOL_POISONING.value)
             evidence.append(f"semantic_similarity={semantic_similarity:.3f}")
+            severity = _severity_max([severity, "HIGH"])
+
+        output_hits = _tool_output_injection_hits(tool, config)
+        if output_hits:
+            threats.append(MCPSentinelThreat.T5_TOOL_OUTPUT_INJECTION.value)
+            evidence.extend(f"output_payload:{hit}" for hit in output_hits)
             severity = _severity_max([severity, "HIGH"])
 
         if threats:
